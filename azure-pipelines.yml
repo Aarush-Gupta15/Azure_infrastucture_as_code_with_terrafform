@@ -1,0 +1,143 @@
+# See README.md for local workflow instructions
+# This pipeline runs plan, approval, and apply stages for Terraform
+# Ensure your Azure Service Connection and secrets are configured in Azure DevOps
+
+trigger:
+  branches:
+    include:
+      - main
+
+stages:
+  - stage: PrepareAndPlan
+    displayName: "Terraform Init, Validate, Plan"
+    jobs:
+      - job: terraform_plan_dev
+        displayName: "Plan DEV"
+        pool:
+          vmImage: "ubuntu-latest"
+        steps:
+          - task: TerraformInstaller@1
+            displayName: "Install Terraform"
+            inputs:
+              terraformVersion: "latest"
+          - task: AzureCLI@2
+            displayName: "Azure Login"
+            inputs:
+              azureSubscription: "meowmeow" # Service Connection name
+              scriptType: "bash"
+              scriptLocation: "inlineScript"
+              inlineScript: |
+                echo 'Logged in to Azure'
+          - script: |
+              cd environments/dev
+              terraform init -upgrade
+              terraform validate
+              terraform plan -out=tfplan
+            displayName: "Terraform Init, Validate, Plan (DEV)"
+          - publish: environments/dev/tfplan
+            artifact: tfplan-dev
+
+      - job: terraform_plan_staging
+        displayName: "Plan STAGING"
+        pool:
+          vmImage: "ubuntu-latest"
+        steps:
+          - task: TerraformInstaller@1
+            displayName: "Install Terraform"
+            inputs:
+              terraformVersion: "latest"
+          - task: AzureCLI@2
+            displayName: "Azure Login"
+            inputs:
+              azureSubscription: "meowmeow" # Service Connection name
+              scriptType: "bash"
+              scriptLocation: "inlineScript"
+              inlineScript: |
+                echo 'Logged in to Azure'
+          - script: |
+              cd environments/staging
+              terraform init -upgrade
+              terraform validate
+              terraform plan -out=tfplan
+            displayName: "Terraform Init, Validate, Plan (STAGING)"
+          - publish: environments/staging/tfplan
+            artifact: tfplan-staging
+
+      - job: terraform_plan_prod
+        displayName: "Plan PROD"
+        pool:
+          vmImage: "ubuntu-latest"
+        steps:
+          - task: TerraformInstaller@1
+            displayName: "Install Terraform"
+            inputs:
+              terraformVersion: "latest"
+          - task: AzureCLI@2
+            displayName: "Azure Login"
+            inputs:
+              azureSubscription: "meowmeow" # Service Connection name
+              scriptType: "bash"
+              scriptLocation: "inlineScript"
+              inlineScript: |
+                echo 'Logged in to Azure'
+          - script: |
+              cd environments/prod
+              terraform init -upgrade
+              terraform validate
+              terraform plan -out=tfplan
+            displayName: "Terraform Init, Validate, Plan (PROD)"
+          - publish: environments/prod/tfplan
+            artifact: tfplan-prod
+
+  - stage: DeploymentApproval
+    displayName: "Manual Approval"
+    jobs:
+      - job: approval
+        pool:
+          vmImage: "ubuntu-latest"
+        steps:
+          - task: ManualValidation@0
+            inputs:
+              notifyUsers: ""
+              instructions: "Review the Terraform plan before applying."
+
+  - stage: ApplyDeployment
+    displayName: "Terraform Apply"
+    dependsOn: DeploymentApproval
+    condition: succeeded()
+    jobs:
+      - job: terraform_apply_dev
+        displayName: "Apply DEV"
+        pool:
+          vmImage: "ubuntu-latest"
+        steps:
+          - download: current
+            artifact: tfplan-dev
+          - script: |
+              cd environments/dev
+              terraform apply -auto-approve tfplan
+            displayName: "Terraform Apply (DEV)"
+
+      - job: terraform_apply_staging
+        displayName: "Apply STAGING"
+        pool:
+          vmImage: "ubuntu-latest"
+        steps:
+          - download: current
+            artifact: tfplan-staging
+          - script: |
+              cd environments/staging
+              terraform apply -auto-approve tfplan
+            displayName: "Terraform Apply (STAGING)"
+
+      - job: terraform_apply_prod
+        displayName: "Apply PROD"
+        pool:
+          vmImage: "ubuntu-latest"
+        steps:
+          - download: current
+            artifact: tfplan-prod
+          - script: |
+              cd environments/prod
+              terraform apply -auto-approve tfplan
+            displayName: "Terraform Apply (PROD)"
